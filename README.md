@@ -88,7 +88,7 @@ A configured MCP connection gets a read-only search probe first. If the
 probe fails, the app uses REST for Jira search, issue context and approved
 comments. With only REST credentials configured, it goes directly to REST.
 The approved comment uses the same connection as generation, and the
-reviewed text is preserved as Jira paragraphs. With REST, linked Confluence
+Markdown headings, lists, code blocks, bold text, and links are converted to Jira rich text. With REST, linked Confluence
 pages are flagged for manual review. With a working Jira MCP connection,
 the REST token is optional.
 
@@ -103,7 +103,9 @@ the REST token is optional.
    IDs. When Jira cannot resolve them from visible DAM and ACT tickets, enter
    both IDs. The upcoming query includes only Backend. Current search preserves
    the QA picker filter and includes Backend and Decisions. KUI-only and
-   frontend-only behavior is outside scenario scope.
+   frontend-only behavior is outside scenario scope. Tickets with Daniel, Tyler,
+   Samuel, Sam, or Oladapo in **QA Needed By** are excluded. The app rechecks
+   that field before posting.
 3. Select a ticket and choose **Generate scenarios**. The app reads its
    description, acceptance criteria, comments, parent or epic, linked issues,
    and supported Confluence page links. It scans `src/features` for related

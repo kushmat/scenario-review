@@ -1,3 +1,5 @@
+import { jiraCommentDocument } from './jira-comment-format.js';
+
 const defaultSite = 'https://higidev.atlassian.net';
 
 export class JiraRest {
@@ -49,12 +51,8 @@ export class JiraRest {
   }
 
   post(id: string, comment: string) {
-    // Preserve the approved text and line breaks in Jira's document format.
-    const content = comment.split(/\r?\n/).map(line => ({
-      type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [],
-    }));
     return this.request(`/issue/${encodeURIComponent(id)}/comment`, {
-      body: { type: 'doc', version: 1, content },
+      body: jiraCommentDocument(comment),
     });
   }
 }

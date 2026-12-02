@@ -126,18 +126,18 @@ export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
   }
   const canPost = inScope
     && Boolean(draft.happy.length + draft.errors.length + draft.validation.length);
-  const section = (heading: string, items: string[]) => `### ${heading}\n\n${items.length ? items.map((item, i) => `${i + 1}. ${item}`).join('\n') : 'None identified.'}`;
+  const section = (heading: string, items: string[]) => `## ${heading}\n\n${items.length ? items.map((item, i) => `${i + 1}. ${item}`).join('\n') : 'None identified.'}`;
   const literal = (value: string) => {
     const fence = '`'.repeat(Math.max(2, ...(value.match(/`+/g) ?? []).map(run => run.length)) + 1);
     return `${fence}\n${value}\n${fence}`;
   };
   const example = draft.example;
   const comment = [
-    '## Test Scenarios',
+    '# Test Scenarios',
     section('Happy Path', draft.happy),
     section('Error Scenarios', draft.errors),
     section('Validation Scenarios', draft.validation),
-    `### Example of happy path\n\n${example
+    `## Example of happy path\n\n${example
       ? `${literal(example.action)}\n\n**Payload format**\n\n${literal(example.payload)}\n\n**Expected response or downstream outcome**\n\n${literal(example.expected)}`
       : 'Confirm the request or ETL contract before adding an example.'}`,
     section('Ambiguity Questions or Required Clarification', [...draft.questions, ...context.warnings]),

@@ -16,6 +16,23 @@ export const currentQuery = `${projects} AND Sprint in (openSprints()) AND ${qa}
 const backend = `${projects} AND ${platform} = Backend`;
 export const issueKey = key.regex(/^(DAM|ACT)-[1-9]\d*$/);
 
+export const qaOwnerField = 'customfield_12773';
+const excludedQaNames = new Set(['daniel', 'tyler', 'samuel', 'sam', 'oladapo']);
+
+export function isExcludedQaOwner(fields: Record<string, unknown>) {
+  const owner = record.safeParse(fields[qaOwnerField]).data;
+  if (typeof owner?.displayName !== 'string') return false;
+  const name = owner.displayName.split(',').at(-1)?.trim().toLowerCase();
+  const first = name?.match(/^[a-z]+/)?.[0];
+  return first !== undefined && excludedQaNames.has(first);
+}
+
+export class ExcludedQaOwnerError extends Error {
+  constructor(id: string) {
+    super(`${id} is assigned to an excluded QA owner.`);
+  }
+}
+
 export class Jira {
   private session: string | null = null;
   private version = '2025-06-18';
@@ -240,8 +257,10 @@ export class Jira {
       }
       jql = `${backend} AND Sprint in (${sprintIds.join(', ')}) AND Sprint in (futureSprints())`;
     }
-    const issues = await this.search(`${jql} ORDER BY key ASC`, ['summary']);
-    return { jql, sprintIds, tickets: issues.map(issue => ({ key: issue.key, title: text.parse(issue.fields.summary) })) };
+    const issues = await this.search(`${jql} ORDER BY key ASC`, ['summary', qaOwnerField]);
+    const tickets = issues.filter(issue => !isExcludedQaOwner(issue.fields))
+      .map(issue => ({ key: issue.key, title: text.parse(issue.fields.summary) }));
+    return { jql, sprintIds, tickets };
   }
 
   async issue(issueIdOrKey: string) {
@@ -332,6 +351,7 @@ export class Jira {
   async post(id: string, commentBody: string) {
     this.ready ??= this.initialize();
     await this.ready;
+    if (isExcludedQaOwner((await this.issue(id)).fields)) throw new ExcludedQaOwnerError(id);
     const result = this.rest ? await this.rest.post(id, commentBody) : await this.invoke(this.usesMcpV2 ? 'addOrEditJiraIssueComment' : 'addCommentToJiraIssue', {
       issueIdOrKey: id, commentBody, contentFormat: 'markdown',
     });

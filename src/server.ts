@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { generate } from './draft.js';
-import { Jira, issueKey } from './jira.js';
+import { ExcludedQaOwnerError, Jira, isExcludedQaOwner, issueKey, qaOwnerField } from './jira.js';
 
 const port = z.coerce.number().int().min(1024).max(65535).parse(process.env.SPRINT_PORT ?? 4173);
 const host = `127.0.0.1:${port}`;
@@ -67,8 +67,10 @@ const server = createServer(async (request, response) => {
     if (path === '/api/generate') {
       const { key } = z.object({ key: issueKey }).parse(input);
       const jira = new Jira();
-      const eligible = await jira.search(`key = ${key} AND "Platform/s[Select List (multiple choices)]" in (Backend, Decisions) AND type in (Story, Task, Bug)`, ['summary']);
-      if (!eligible.some(issue => issue.key === key)) return reply(response, 404, { error: `${key} is outside the backend scope or inaccessible.` });
+      const eligible = await jira.search(`key = ${key} AND "Platform/s[Select List (multiple choices)]" in (Backend, Decisions) AND type in (Story, Task, Bug)`, ['summary', qaOwnerField]);
+      const ticket = eligible.find(issue => issue.key === key);
+      if (!ticket) return reply(response, 404, { error: `${key} is outside the backend scope or inaccessible.` });
+      if (isExcludedQaOwner(ticket.fields)) return reply(response, 409, { error: new ExcludedQaOwnerError(key).message });
       const result = await generate(await jira.context(key));
       const id = result.canPost ? randomUUID() : null;
       if (id) drafts.set(id, { key, jira, state: 'ready' });
@@ -85,7 +87,11 @@ const server = createServer(async (request, response) => {
         draft.commentId = await draft.jira.post(draft.key, comment);
         draft.state = 'posted';
         return reply(response, 200, { commentId: draft.commentId });
-      } catch {
+      } catch (error) {
+        if (error instanceof ExcludedQaOwnerError) {
+          draft.state = 'ready';
+          return reply(response, 409, { error: error.message });
+        }
         draft.state = 'unknown';
         return reply(response, 502, { error: 'Jira did not confirm the comment. Check the issue before generating and posting another draft.' });
       }
