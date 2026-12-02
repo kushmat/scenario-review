@@ -5,14 +5,14 @@ comments to Jira through Atlassian MCP.
 
 ## Run locally
 
-Use Node 22 or newer. Keep the `higi-api-automation` checkout beside this
+Use Node 22 or newer and pnpm 10.33.0. Keep the `higi-api-automation` checkout beside this
 repository, or set `SCENARIO_TEST_REPO` to its path. The app reads the working
 checkout, including uncommitted test changes.
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 cp -n .env.example .env
-npm start
+pnpm start
 ```
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173).
