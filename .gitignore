@@ -1,0 +1,6 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.vscode/mcp.json
+.DS_Store

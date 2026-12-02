@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sprint Scenario Review</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><div class="wrap"><span class="mark" aria-hidden="true">✓</span> Higi QA <span class="divider">/</span> API &amp; ETL</div></header>
+  <main class="wrap">
+    <h1>Sprint Scenario Review</h1>
+    <p class="intro">Find backend tickets, generate scenario titles, and review each comment before posting to Jira.</p>
+    <section class="panel controls" aria-label="Sprint filters">
+      <div><label for="mode">Sprint</label><select id="mode"><option value="next">Upcoming sprint</option><option value="current">Current sprint</option></select></div>
+      <div id="id-block"><label for="ids">KUI and Mobile sprint IDs <small>(optional)</small></label><input id="ids" placeholder="Auto-detect from active sprints" aria-describedby="sprint-help"><small id="sprint-help">Enter two IDs separated by a comma to override discovery.</small></div>
+      <button id="load" type="button">Load tickets</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details id="query" hidden><summary>Jira search query</summary><pre></pre></details>
+    <div class="workspace">
+      <section class="panel tickets">
+        <h2>Backend tickets <span id="count"></span></h2>
+        <ul id="tickets"><li class="empty">Load a sprint to see DAM and ACT tickets.</li></ul>
+      </section>
+      <section class="panel editor">
+        <h2 id="heading">Scenario draft</h2>
+        <p id="detail">Select a ticket to generate its scenario titles.</p>
+        <div id="actions" hidden>
+          <a id="jira" target="_blank" rel="noopener noreferrer">Open in Jira</a>
+          <button type="button" id="generate">Generate scenarios</button>
+        </div>
+        <div id="review" hidden>
+          <details id="sources"><summary>Reviewed sources</summary><p></p><ul></ul></details>
+          <label for="comment">Jira comment preview <small>(Markdown, editable)</small></label>
+          <textarea id="comment" rows="19" maxlength="30000" spellcheck="false"></textarea>
+          <p id="draft-status" role="status"></p>
+          <div id="approval" hidden>
+            <label class="check"><input id="approved" type="checkbox"> I reviewed this comment and approve posting it to <strong id="target"></strong>.</label>
+            <button id="post" type="button" disabled>Post to Jira</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
