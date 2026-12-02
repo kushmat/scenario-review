@@ -35,9 +35,29 @@ the app. VS Code browser OAuth sessions, SecretStorage and input prompts
 are editor-managed. This app needs a credential of its own for those setups.
 For new connections, use [Atlassian MCP v2](https://support.atlassian.com/atlassian-ai-gateway/docs/how-to-upgrade-from-atlassian-mcp-v1-to-atlassian-mcp-v2/).
 
+**Add a personal API token as fallback.** Add these values to the ignored
+`.env` and restart the app.
+
+```dotenv
+SPRINT_JIRA_EMAIL=you@example.com
+SPRINT_JIRA_API_TOKEN=<scoped Atlassian Cloud API token>
+```
+
+Use the email that owns the token. Your Atlassian admin must enable MCP
+API-token authentication. Select `search:jira:agent-interface` to load sprint
+tickets, `read:jira:agent-interface` to read issues, and
+`write:jira:agent-interface` if you need to post comments. Add
+`read:confluence:agent-interface` if you need linked Confluence pages.
+
+When a VS Code connection or an explicit Authorization header is configured,
+the app checks that connection first. If it cannot connect or list the Jira
+search tool, it selects the personal token using the Atlassian v2 endpoint.
+With only the email and token configured, it uses the token directly. The
+app keeps the connection selected during generation for the approved comment.
+
 **Configure a credential directly.** Set one of the following in the ignored
-`.env` file or supply it through your environment. Direct credentials take
-precedence over VS Code settings and use the v2 endpoint by default.
+`.env` file or supply it through your environment. A direct header takes
+precedence over VS Code settings and uses the v2 endpoint by default.
 
 - If your Atlassian admin enabled MCP API-token auth, create a scoped personal
   token and set `SPRINT_JIRA_AUTHORIZATION="Basic <base64(email:api_token)>"`.
@@ -51,6 +71,26 @@ precedence over VS Code settings and use the v2 endpoint by default.
 and [service account setup](https://support.atlassian.com/atlassian-ai-gateway/docs/authenticate-with-a-service-account/).
 Jira evaluates `currentUser()` and attributes comments to the authenticated
 MCP identity.
+
+**Use a Jira Cloud REST API token.** Put the following in the ignored `.env`.
+
+```dotenv
+SPRINT_JIRA_EMAIL=you@example.com
+SPRINT_JIRA_REST_API_TOKEN=<your Jira Cloud API token>
+```
+
+If you previously entered your REST token under `SPRINT_JIRA_API_TOKEN`,
+rename that key to `SPRINT_JIRA_REST_API_TOKEN`. For a scoped REST token, set
+`SPRINT_JIRA_REST_CLOUD_ID` to the site UUID shown in `.env.example` for
+higidev. The unscoped-token default uses the higidev site URL.
+
+A configured MCP connection gets a read-only search probe first. If the
+probe fails, the app uses REST for Jira search, issue context and approved
+comments. With only REST credentials configured, it goes directly to REST.
+The approved comment uses the same connection as generation, and the
+reviewed text is preserved as Jira paragraphs. With REST, linked Confluence
+pages are flagged for manual review. With a working Jira MCP connection,
+the REST token is optional.
 
 ## Generate and approve scenarios
 

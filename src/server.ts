@@ -16,7 +16,7 @@ const assets = new Map([
   ['/app.js', ['text/javascript', await readFile(new URL('./app.js', import.meta.url), 'utf8')]],
   ['/style.css', ['text/css', await readFile(new URL('./style.css', import.meta.url), 'utf8')]],
 ]);
-const drafts = new Map<string, { key: string; state: 'ready' | 'posting' | 'posted' | 'unknown'; commentId?: string }>();
+const drafts = new Map<string, { key: string; jira: Jira; state: 'ready' | 'posting' | 'posted' | 'unknown'; commentId?: string }>();
 const sprint = z.object({
   mode: z.enum(['current', 'next']),
   ids: z.array(z.number().int().positive().max(2_147_483_646)).max(2),
@@ -71,7 +71,7 @@ const server = createServer(async (request, response) => {
       if (!eligible.some(issue => issue.key === key)) return reply(response, 404, { error: `${key} is outside the backend scope or inaccessible.` });
       const result = await generate(await jira.context(key));
       const id = result.canPost ? randomUUID() : null;
-      if (id) drafts.set(id, { key, state: 'ready' });
+      if (id) drafts.set(id, { key, jira, state: 'ready' });
       return reply(response, 200, { ...result, id });
     }
     if (path === '/api/post') {
@@ -82,7 +82,7 @@ const server = createServer(async (request, response) => {
       if (draft.state !== 'ready') return reply(response, 409, { error: 'Posting is in progress or Jira did not confirm the result. Check the issue before retrying.' });
       draft.state = 'posting';
       try {
-        draft.commentId = await new Jira().post(draft.key, comment);
+        draft.commentId = await draft.jira.post(draft.key, comment);
         draft.state = 'posted';
         return reply(response, 200, { commentId: draft.commentId });
       } catch {

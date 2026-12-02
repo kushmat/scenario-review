@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { jiraConnection } from './jira-config.js';
+import { jiraApiTokenConnection, jiraConnection } from './jira-config.js';
+import { JiraRest } from './jira-rest.js';
+import { jiraDocumentLinks } from './jira-document-links.js';
 
 const key = z.string().regex(/^[A-Z][A-Z0-9]*-[1-9]\d*$/);
 const issueSchema = z.object({ key, fields: z.record(z.unknown()), names: z.record(z.string()).optional() });
@@ -19,12 +21,12 @@ export class Jira {
   private version = '2025-06-18';
   private sequence = 0;
   private ready?: Promise<void>;
-  private connection?: ReturnType<typeof jiraConnection>;
+  private connection!: Awaited<ReturnType<typeof jiraConnection>>;
+  private rest?: JiraRest;
   private cloudId = process.env.SPRINT_JIRA_CLOUD_ID ?? 'https://higidev.atlassian.net';
 
   private async request(method: string, params?: unknown) {
-    this.connection ??= jiraConnection();
-    const { url, authorization } = await this.connection;
+    const { url, authorization } = this.connection;
     const notification = method.startsWith('notifications/');
     const id = ++this.sequence;
     const headers = new Headers({
@@ -76,6 +78,70 @@ export class Jira {
   }
 
   private async initialize() {
+    const rest = JiraRest.fromEnvironment();
+    if (!rest) return this.initializeMcp();
+    // Only try an MCP identity explicitly configured for this app.
+    if (process.env.SPRINT_VSCODE_MCP_SERVER || process.env.SPRINT_JIRA_AUTHORIZATION ||
+        process.env.SPRINT_JIRA_API_TOKEN) {
+      try {
+        await this.initializeMcp();
+        await this.invoke('searchJiraIssuesUsingJql', {
+          jql: projects, fields: ['summary'], maxResults: 1,
+        });
+        return;
+      } catch {
+        // The probe only reads Jira. Never switch transports after a comment attempt.
+      }
+    }
+    this.rest = rest;
+  }
+
+  private async initializeMcp() {
+    const fallback = jiraApiTokenConnection();
+    const primaryConfigured = process.env.SPRINT_VSCODE_MCP_SERVER || process.env.SPRINT_JIRA_AUTHORIZATION;
+    if (!fallback) {
+      this.connection = await jiraConnection();
+      await this.connect();
+      return;
+    }
+    if (primaryConfigured) {
+      try {
+        this.connection = await jiraConnection();
+        await this.connect();
+        await this.verifyJiraSearch();
+        return;
+      } catch {
+        // Select the fallback during discovery, before dispatching any Jira operation.
+        this.session = null;
+        this.version = '2025-06-18';
+      }
+    }
+    this.connection = fallback;
+    await this.connect();
+    await this.verifyJiraSearch();
+  }
+
+  private async verifyJiraSearch() {
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    do {
+      const page = z.object({
+        tools: z.array(z.object({ name: text })),
+        nextCursor: text.optional(),
+      }).parse(await this.request('tools/list', cursor ? { cursor } : {}));
+      if (page.tools.some(tool => tool.name === 'searchJiraIssuesUsingJql')) return;
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor)) break;
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    throw new Error('This Atlassian connection does not expose Jira search. Check the search:jira:agent-interface scope and MCP tool permissions.');
+  }
+
+  private get usesMcpV2() {
+    return new URL(this.connection.url).pathname.startsWith('/v2/mcp');
+  }
+
+  private async connect() {
     const result = await this.request('initialize', {
       protocolVersion: this.version, capabilities: {},
       clientInfo: { name: 'higi-sprint-scenarios', version: '1.0.0' },
@@ -84,15 +150,16 @@ export class Jira {
     await this.request('notifications/initialized');
   }
 
-  private async call(name: string, args: Record<string, unknown>): Promise<unknown> {
-    this.ready ??= this.initialize();
-    await this.ready;
+  private async invoke(name: string, args: Record<string, unknown>): Promise<unknown> {
     const result = await this.request('tools/call', {
       name, arguments: { cloudId: this.cloudId, ...args },
     });
     const content = z.array(z.object({ type: text, text: text.optional() })).parse(result.content ?? []);
     const raw = content.find(item => item.type === 'text')?.text;
     if (result.isError) {
+      if (/permission to connect via API token/i.test(raw ?? '')) {
+        throw new Error('Atlassian denied MCP access via API token for this Jira site. Ask your Atlassian organization admin to enable MCP API-token authentication, or use an authorized MCP OAuth access token.');
+      }
       if (/tool .* not found|unknown tool/i.test(raw ?? '')) {
         throw new Error(`This Atlassian connection does not expose ${name}. Use an MCP credential with Jira tool access.`);
       }
@@ -106,11 +173,15 @@ export class Jira {
   }
 
   async search(jql: string, fields: string[]) {
+    this.ready ??= this.initialize();
+    await this.ready;
     const issues: z.infer<typeof issueSchema>[] = [];
     const seen = new Set<string>();
     let nextPageToken: string | undefined;
     do {
-      const result = await this.call('searchJiraIssuesUsingJql', { jql, fields, maxResults: 50, nextPageToken });
+      const result = this.rest
+        ? await this.rest.search(jql, fields, nextPageToken)
+        : await this.invoke('searchJiraIssuesUsingJql', { jql, fields, maxResults: 50, nextPageToken });
       const legacy = z.object({
         issues: z.array(issueSchema), nextPageToken: text.nullish(), isLast: z.boolean().optional(),
       }).safeParse(result);
@@ -174,7 +245,9 @@ export class Jira {
   }
 
   async issue(issueIdOrKey: string) {
-    const result = await this.call('getJiraIssue', {
+    this.ready ??= this.initialize();
+    await this.ready;
+    const result = this.rest ? await this.rest.issue(issueIdOrKey) : await this.invoke('getJiraIssue', {
       issueIdOrKey, fields: ['*all'], expand: 'names', responseContentFormat: 'markdown', updateHistory: false,
     });
     const direct = issueSchema.safeParse(result);
@@ -233,34 +306,38 @@ export class Jira {
     }
     if (linked.length > 12) warnings.push(`Additional linked issues to review: ${linked.slice(12).join(', ')}.`);
     let remote: unknown = [];
-    try { remote = await this.call('getJiraIssueRemoteIssueLinks', { issueIdOrKey: id }); }
-    catch { warnings.push('Jira remote links could not be loaded. Review linked documents in Jira.'); }
-    const urls = new Set<string>();
-    const documents = [];
-    const raw = JSON.stringify([primary, loaded, remote]).replaceAll('\\/', '/');
-    for (const match of raw.matchAll(/https?:\/\/[^\s"<>\\)]+/g)) {
-      const url = URL.parse(match[0]);
-      if (url && !url.pathname.startsWith('/browse/')) urls.add(url.origin + url.pathname);
+    try {
+      remote = this.rest ? await this.rest.links(id)
+        : await this.invoke('getJiraIssueRemoteIssueLinks', { issueIdOrKey: id });
     }
+    catch { warnings.push('Jira remote links could not be loaded. Review linked documents in Jira.'); }
+    const urls = jiraDocumentLinks([primary, ...loaded].flatMap(source => [
+      source.description,
+      ...Object.values(source.acceptanceCriteria),
+      ...source.comments.map(comment => comment.body),
+    ]), remote);
+    const documents = [];
     for (const url of urls) {
       const pageId = url.match(/^https:\/\/higidev\.atlassian\.net\/wiki\/.*\/pages\/(\d+)/)?.[1];
-      if (!pageId || documents.length >= 8) {
-        warnings.push(`Review linked document ${url}.`);
+      if (this.rest || !pageId || documents.length >= 8) {
+        warnings.push(`Review linked document: ${url}`);
         continue;
       }
-      try { documents.push({ url, page: await this.call('getConfluencePage', { pageId, contentFormat: 'markdown' }) }); }
-      catch { warnings.push(`Review linked document ${url}. Its content could not be loaded.`); }
+      try { documents.push({ url, page: await this.invoke('getConfluencePage', { pageId, contentFormat: 'markdown' }) }); }
+      catch { warnings.push(`Linked document could not be loaded: ${url}`); }
     }
     return { primary, related: loaded, documents, warnings };
   }
 
   async post(id: string, commentBody: string) {
-    const result = await this.call('addCommentToJiraIssue', {
+    this.ready ??= this.initialize();
+    await this.ready;
+    const result = this.rest ? await this.rest.post(id, commentBody) : await this.invoke(this.usesMcpV2 ? 'addOrEditJiraIssueComment' : 'addCommentToJiraIssue', {
       issueIdOrKey: id, commentBody, contentFormat: 'markdown',
     });
     const parsed = record.safeParse(result).data;
     const nodes = list.safeParse(record.safeParse(parsed?.comments).data?.nodes).data;
-    const commentId = parsed?.id ?? record.safeParse(parsed?.comment).data?.id ?? record.safeParse(nodes?.[0]).data?.id;
+    const commentId = parsed?.commentId ?? parsed?.id ?? record.safeParse(parsed?.comment).data?.id ?? record.safeParse(nodes?.[0]).data?.id;
     if ((typeof commentId !== 'number' && typeof commentId !== 'string') || !/^\d+$/.test(String(commentId))) {
       throw new Error('Jira did not return a comment ID. Check the issue before posting again.');
     }

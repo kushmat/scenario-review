@@ -23,6 +23,16 @@ function validAuthorization(value: string | undefined) {
   return authorization;
 }
 
+export function jiraApiTokenConnection() {
+  const email = process.env.SPRINT_JIRA_EMAIL?.trim();
+  const token = process.env.SPRINT_JIRA_API_TOKEN?.trim();
+  if (!email && !token) return undefined;
+  if (!email || !token || /[:\s]/.test(email) || /\s/.test(token)) {
+    throw new Error('Set both SPRINT_JIRA_EMAIL and SPRINT_JIRA_API_TOKEN for Jira MCP API-token authentication.');
+  }
+  return { url: defaultUrl, authorization: `Basic ${Buffer.from(`${email}:${token}`, 'utf8').toString('base64')}` };
+}
+
 export async function jiraConnection() {
   const authorization = process.env.SPRINT_JIRA_AUTHORIZATION;
   const explicitUrl = process.env.SPRINT_JIRA_MCP_URL;
