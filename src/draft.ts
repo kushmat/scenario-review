@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { generateWithCodex } from './codex-generation.js';
 import type { Jira } from './jira.js';
 
 const title = z.string().trim().max(260).regex(/^(Verify|Validate) [^\r\n]+$/);
@@ -79,10 +80,26 @@ Use the primary ticket's description, AC, discussions, applicable parent/related
 Each scenario is a distinct single-line title starting with Verify or Validate. Describe the condition and observable business result. When applicable and supported, cover primary success, alternatives, optional omission, required omission, null, empty, whitespace, malformed values, data types, ranges and boundaries, enum, query/path/header constraints, and appropriate 400, 401, 403 and deterministic documented 500 behavior. Group valid boundaries under happy and invalid boundaries under validation. Use status plus business result when supported. Do not suggest waiting for token expiry, inducing network failures, exploiting weaknesses, or partially executing transactions to force a 500.
 Do not invent endpoints, methods, status codes, payloads, job names or output. Record verification questions when the evidence is insufficient. Keep scenario arrays empty for out-of-scope tickets. Provide a synthetic happy-path request method and route, payload format (or no body) and expected status and business response only when supported. For ETL provide the trigger, synthetic input and expected downstream outcome. List webhook, job/DAG, upstream and downstream dependencies if evidenced. Compare existing coverage and name the actual feature paths and titles to reuse or update. Express uncertain matches as such. A work item about new functionality is documented, not runtime verified.`;
 
+async function generateWithEndpoint(endpoint: string, model: string, prompt: string, source: string) {
+  const headers = new Headers({ 'content-type': 'application/json' });
+  if (process.env.SPRINT_MODEL_API_KEY) headers.set('authorization', `Bearer ${process.env.SPRINT_MODEL_API_KEY}`);
+  const response = await fetch(endpoint, {
+    method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(120_000),
+    body: JSON.stringify({
+      model, response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: prompt },
+        { role: 'user', content: source },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`Scenario model returned HTTP ${response.status}.`);
+  const completion = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).nonempty() })
+    .parse(await response.json());
+  return completion.choices[0].message.content;
+}
+
 export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
-  const endpoint = process.env.SPRINT_MODEL_CHAT_URL;
-  const model = process.env.SPRINT_MODEL;
-  if (!endpoint || !model) throw new Error('Set SPRINT_MODEL_CHAT_URL and SPRINT_MODEL to enable generation.');
   const issue = JSON.stringify([context.primary, context.related]);
   const { guidelines, ...evidence } = await repositoryEvidence(issue);
   const source = JSON.stringify({
@@ -91,22 +108,17 @@ export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
     })) }, repository: evidence,
   });
   if (source.length > 380_000) throw new Error('Ticket context exceeds the generation limit. Shorten linked material or review this ticket manually.');
-  const headers = new Headers({ 'content-type': 'application/json' });
-  if (process.env.SPRINT_MODEL_API_KEY) headers.set('authorization', `Bearer ${process.env.SPRINT_MODEL_API_KEY}`);
-  const response = await fetch(endpoint, {
-    method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(120_000),
-    body: JSON.stringify({
-      model, response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: `${instructions}\n\nRepository guidance for authoring these drafts:\n${guidelines}` },
-        { role: 'user', content: source },
-      ],
-    }),
-  });
-  if (!response.ok) throw new Error(`Scenario model returned HTTP ${response.status}.`);
-  const completion = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).nonempty() })
-    .parse(await response.json());
-  const draft = review.parse(JSON.parse(completion.choices[0].message.content));
+  const prompt = `${instructions}\n\nRepository guidance for authoring these drafts:\n${guidelines}`;
+  const endpoint = process.env.SPRINT_MODEL_CHAT_URL;
+  const model = process.env.SPRINT_MODEL;
+  if (Boolean(endpoint) !== Boolean(model)) {
+    throw new Error('Set both SPRINT_MODEL_CHAT_URL and SPRINT_MODEL, or leave both unset to use Codex.');
+  }
+  const output = endpoint && model
+    ? await generateWithEndpoint(endpoint, model, prompt, source)
+    : await generateWithCodex(prompt, source);
+  const rawJson = output.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1] ?? output;
+  const draft = review.parse(JSON.parse(rawJson));
   for (const section of [draft.happy, draft.errors, draft.validation]) {
     const seen = new Set<string>();
     const unique = section.filter(item => {

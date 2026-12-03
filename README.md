@@ -94,10 +94,14 @@ the REST token is optional.
 
 ## Generate and approve scenarios
 
-1. Configure `SPRINT_MODEL_CHAT_URL` with the full URL of an approved
-   OpenAI-compatible chat completions endpoint supporting JSON mode. Set
-   `SPRINT_MODEL` and `SPRINT_MODEL_API_KEY` as needed. Draft generation sends
-   relevant Jira context and selected test excerpts to this endpoint.
+1. Sign in to the Codex CLI with your ChatGPT account. Generation uses
+   `codex exec` by default. On macOS the app can use the CLI bundled with
+   ChatGPT, or you can set `SPRINT_CODEX_BIN` to a different executable.
+   No separate model endpoint or API key is needed for Codex. To use an
+   approved chat-completions endpoint instead, set both
+   `SPRINT_MODEL_CHAT_URL` and `SPRINT_MODEL` and set
+   `SPRINT_MODEL_API_KEY` if required. Either path sends relevant Jira
+   context and selected test excerpts to the selected provider.
 2. Choose a sprint and select **Load tickets**. Upcoming search matches the next
    numbered sprint on each active KUI and Mobile board using actual Jira sprint
    IDs. When Jira cannot resolve them from visible DAM and ACT tickets, enter
