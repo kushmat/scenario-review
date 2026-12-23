@@ -13,7 +13,7 @@ const projects = 'project in (DAM, ACT) AND type in (Story, Task, Bug)';
 const platform = '"Platform/s[Select List (multiple choices)]"';
 const qa = '"QA Needed By[User Picker (single user)]"';
 export const currentQuery = `${projects} AND Sprint in (openSprints()) AND ${qa} in (currentUser(), 61f04956571f760071604736, 620fb999156f53006b26e603, 5bca3340a86b3349680e2274, EMPTY, 64024a9d2847866310ff3791) AND ${platform} in (Backend, Decisions, "KUI 8")`;
-const backend = `${projects} AND ${platform} = Backend`;
+export const backend = `${projects} AND ${platform} = Backend`;
 export const issueKey = key.regex(/^(DAM|ACT)-[1-9]\d*$/);
 
 export const qaOwnerField = 'customfield_12773';
@@ -41,6 +41,10 @@ export class Jira {
   private connection!: Awaited<ReturnType<typeof jiraConnection>>;
   private rest?: JiraRest;
   private cloudId = process.env.SPRINT_JIRA_CLOUD_ID ?? 'https://higidev.atlassian.net';
+
+  constructor(rest?: JiraRest) {
+    if (rest) this.rest = rest;
+  }
 
   private async request(method: string, params?: unknown) {
     const { url, authorization } = this.connection;
@@ -95,6 +99,7 @@ export class Jira {
   }
 
   private async initialize() {
+    if (this.rest) return;
     const rest = JiraRest.fromEnvironment();
     if (!rest) return this.initializeMcp();
     // Only try an MCP identity explicitly configured for this app.

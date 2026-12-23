@@ -125,3 +125,38 @@ documentation review. Confirm live behavior separately where the contract is
 unclear or conflicting. Jira MCP provides the comments returned in issue
 details. The draft flags truncated comments, inaccessible linked issues,
 and unsupported document links for manual review.
+
+## Run from Azure DevOps
+
+Register a manual YAML pipeline in the QA project using this repository's
+`azure-pipelines.yml`. Authorize a GitHub service connection named
+`scenario-review-github` to read `higish/higi-api-automation`. The job checks
+out its `develop` branch to scan existing tests.
+
+Create and authorize the Azure variable group **Scenario Review**. Set
+`jiraEmail` and secret `jiraRestApiToken` for a Jira account with read access
+to the selected boards and permission to add comments when publishing.
+For generation, set `scenarioModelChatUrl` to the approved chat completions URL,
+`scenarioModel` to the model or deployment name, and secret
+`scenarioModelApiKey` to the provider credential. The hosted agent uses this
+model endpoint and its own Jira credentials.
+
+- Choose **Mobile**, **KUI**, **Mobile and KUI**, or **Other board**. Enter the
+  Jira board ID for **Other board**.
+- Leave **Sprint** at `0` to select the first future sprint in each board's
+  Jira backlog order. To override it, select one board and enter the Jira
+  sprint ID or the number at the end of its sprint name, such as `283`.
+  A matching Jira ID takes precedence over a matching name suffix.
+- **List tickets** checks the board and sprint selection without calling the
+  model. **Generate drafts** checks generation without posting. **Post comments**
+  writes formatted comments to the eligible Jira tickets.
+
+The batch uses the app's Backend Story, Task and Bug scope for DAM and ACT and
+applies the QA-owner exclusions. It skips tickets with an existing batch
+comment for the same sprint. The `sprint-scenario-review` artifact contains
+ticket statuses and returned Jira comment IDs. Review Jira before retrying a
+write that reports an unconfirmed result.
+
+To verify board discovery locally, set `SPRINT_BATCH_LIST_ONLY=true` and run
+`pnpm sprint:batch`. Set `SPRINT_BATCH_BOARDS` to a comma-separated list of
+Jira board IDs and `SPRINT_BATCH_SPRINT` to the optional sprint override.

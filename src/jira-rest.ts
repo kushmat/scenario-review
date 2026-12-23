@@ -25,7 +25,7 @@ export class JiraRest {
   }
 
   private async request(path: string, body?: unknown): Promise<unknown> {
-    const response = await fetch(`${this.base}/rest/api/3${path}`, {
+    const response = await fetch(`${this.base}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { authorization: this.authorization, accept: 'application/json', 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -39,19 +39,35 @@ export class JiraRest {
   }
 
   search(jql: string, fields: string[], nextPageToken?: string) {
-    return this.request('/search/jql', { jql, fields, nextPageToken, maxResults: 50 });
+    return this.request('/rest/api/3/search/jql', { jql, fields, nextPageToken, maxResults: 50 });
   }
 
   issue(id: string) {
-    return this.request(`/issue/${encodeURIComponent(id)}?fields=*all&expand=names&updateHistory=false`);
+    return this.request(`/rest/api/3/issue/${encodeURIComponent(id)}?fields=*all&expand=names&updateHistory=false`);
   }
 
   links(id: string) {
-    return this.request(`/issue/${encodeURIComponent(id)}/remotelink`);
+    return this.request(`/rest/api/3/issue/${encodeURIComponent(id)}/remotelink`);
+  }
+
+  boardSprints(board: number, startAt: number, futureOnly: boolean) {
+    const query = new URLSearchParams({ startAt: String(startAt), maxResults: '50' });
+    if (futureOnly) query.set('state', 'future');
+    return this.request(`/rest/agile/1.0/board/${board}/sprint?${query}`);
+  }
+
+  boardSprintIssues(board: number, sprint: number, jql: string, nextPageToken?: string) {
+    const query = new URLSearchParams({ jql, fields: 'summary,customfield_12773', maxResults: '50' });
+    if (nextPageToken) query.set('nextPageToken', nextPageToken);
+    return this.request(`/rest/software/1.0/board/${board}/sprint/${sprint}/issue?${query}`);
+  }
+
+  comments(id: string, startAt: number) {
+    return this.request(`/rest/api/3/issue/${encodeURIComponent(id)}/comment?startAt=${startAt}&maxResults=50`);
   }
 
   post(id: string, comment: string) {
-    return this.request(`/issue/${encodeURIComponent(id)}/comment`, {
+    return this.request(`/rest/api/3/issue/${encodeURIComponent(id)}/comment`, {
       body: jiraCommentDocument(comment),
     });
   }

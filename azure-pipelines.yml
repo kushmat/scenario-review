@@ -1,0 +1,87 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: board
+    displayName: Jira project board
+    type: string
+    default: Mobile
+    values:
+      - Mobile
+      - KUI
+      - Mobile and KUI
+      - Other board
+  - name: customBoardId
+    displayName: Jira board ID when Other board is selected
+    type: number
+    default: 0
+  - name: sprint
+    displayName: Jira sprint ID or numbered sprint name (0 for upcoming)
+    type: number
+    default: 0
+  - name: mode
+    displayName: Jira comment mode
+    type: string
+    default: List tickets
+    values:
+      - List tickets
+      - Generate drafts
+      - Post comments
+
+resources:
+  repositories:
+    - repository: apiTests
+      type: github
+      endpoint: scenario-review-github
+      name: higish/higi-api-automation
+      ref: refs/heads/develop
+
+variables:
+  - group: Scenario Review
+
+pool:
+  vmImage: ubuntu-latest
+
+jobs:
+  - job: ReviewSprint
+    displayName: Review Jira sprint
+    timeoutInMinutes: 120
+    steps:
+      - checkout: self
+        path: s/scenario-review
+      - checkout: apiTests
+        path: s/higi-api-automation
+      - task: UseNode@1
+        inputs:
+          version: 22.x
+      - script: npx --yes pnpm@10.33.0 install --frozen-lockfile
+        displayName: Install scenario review dependencies
+        workingDirectory: $(Pipeline.Workspace)/s/scenario-review
+      - script: npx --yes pnpm@10.33.0 sprint:batch
+        displayName: Review tickets and report results
+        workingDirectory: $(Pipeline.Workspace)/s/scenario-review
+        env:
+          ${{ if eq(parameters.board, 'Mobile') }}:
+            SPRINT_BATCH_BOARDS: '78'
+          ${{ elseif eq(parameters.board, 'KUI') }}:
+            SPRINT_BATCH_BOARDS: '109'
+          ${{ elseif eq(parameters.board, 'Mobile and KUI') }}:
+            SPRINT_BATCH_BOARDS: '78,109'
+          ${{ else }}:
+            SPRINT_BATCH_BOARDS: ${{ parameters.customBoardId }}
+          SPRINT_BATCH_SPRINT: ${{ parameters.sprint }}
+          SPRINT_BATCH_LIST_ONLY: ${{ eq(parameters.mode, 'List tickets') }}
+          SPRINT_BATCH_PUBLISH: ${{ eq(parameters.mode, 'Post comments') }}
+          SPRINT_BATCH_OUTPUT: $(Build.ArtifactStagingDirectory)/sprint-scenario-review
+          SPRINT_JIRA_EMAIL: $(jiraEmail)
+          SPRINT_JIRA_REST_API_TOKEN: $(jiraRestApiToken)
+          SPRINT_MODEL_CHAT_URL: $(scenarioModelChatUrl)
+          SPRINT_MODEL: $(scenarioModel)
+          SPRINT_MODEL_API_KEY: $(scenarioModelApiKey)
+          SCENARIO_TEST_REPO: $(Pipeline.Workspace)/s/higi-api-automation
+      - task: PublishPipelineArtifact@1
+        displayName: Publish review results
+        condition: succeededOrFailed()
+        inputs:
+          targetPath: $(Build.ArtifactStagingDirectory)/sprint-scenario-review
+          artifact: sprint-scenario-review
