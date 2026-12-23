@@ -130,7 +130,7 @@ and unsupported document links for manual review.
 
 Register a manual YAML pipeline in the QA project using this repository's
 `azure-pipelines.yml`. Authorize a GitHub service connection named
-`scenario-review-github` to read `higish/higi-api-automation`. The job checks
+`github.com_higish` to read `higish/higi-api-automation`. The job checks
 out its `develop` branch to scan existing tests.
 
 Create and authorize the Azure variable group **Scenario Review**. Set

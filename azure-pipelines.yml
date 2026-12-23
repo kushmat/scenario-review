@@ -32,7 +32,7 @@ resources:
   repositories:
     - repository: apiTests
       type: github
-      endpoint: scenario-review-github
+      endpoint: github.com_higish
       name: higish/higi-api-automation
       ref: refs/heads/develop
 
