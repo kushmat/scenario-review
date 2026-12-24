@@ -99,7 +99,7 @@ async function generateWithEndpoint(endpoint: string, model: string, prompt: str
   return completion.choices[0].message.content;
 }
 
-export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
+export async function prepareDraft(context: Awaited<ReturnType<Jira['context']>>) {
   const issue = JSON.stringify([context.primary, context.related]);
   const { guidelines, ...evidence } = await repositoryEvidence(issue);
   const source = JSON.stringify({
@@ -109,8 +109,14 @@ export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
   });
   if (source.length > 380_000) throw new Error('Ticket context exceeds the generation limit. Shorten linked material or review this ticket manually.');
   const prompt = `${instructions}\n\nRepository guidance for authoring these drafts:\n${guidelines}`;
+  return { context, evidence, prompt, source };
+}
+
+export async function generateDraft(
+  { context, evidence, prompt, source }: Awaited<ReturnType<typeof prepareDraft>>,
+  model = process.env.SPRINT_MODEL,
+) {
   const endpoint = process.env.SPRINT_MODEL_CHAT_URL;
-  const model = process.env.SPRINT_MODEL;
   if (Boolean(endpoint) !== Boolean(model)) {
     throw new Error('Set both SPRINT_MODEL_CHAT_URL and SPRINT_MODEL, or leave both unset to use Codex.');
   }
@@ -157,8 +163,12 @@ export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
     section('Existing Automation and Updates', draft.existingCoverage),
   ].join('\n\n');
   return {
-    kind: draft.kind, canPost, comment,
+    kind: draft.kind, canPost, comment, scenarios: draft,
     featureCount: evidence.featureCount, matches: evidence.matches.map(match => match.path),
     sourceKeys: [context.primary.key, ...context.related.map(issue => issue.key)],
   };
+}
+
+export async function generate(context: Awaited<ReturnType<Jira['context']>>) {
+  return generateDraft(await prepareDraft(context));
 }

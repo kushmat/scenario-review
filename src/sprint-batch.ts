@@ -2,7 +2,8 @@ import 'dotenv/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { generate } from './draft.js';
+import { generate, generateDraft, prepareDraft } from './draft.js';
+import { modelReport, type TicketReview } from './model-report.js';
 import { Jira, backend, isExcludedQaOwner, issueKey } from './jira.js';
 import { JiraRest } from './jira-rest.js';
 
@@ -73,7 +74,16 @@ async function main() {
   const rest = JiraRest.fromEnvironment();
   if (!rest) throw new Error('Configure SPRINT_JIRA_EMAIL and SPRINT_JIRA_REST_API_TOKEN.');
   const configured = (value: string | undefined) => Boolean(value?.trim() && !value.startsWith('$('));
-  if (!listOnly && process.env.TF_BUILD &&
+  const compare = process.env.SPRINT_BATCH_COMPARE?.toLowerCase() === 'true';
+  const modelList = process.env.SPRINT_MODEL_REVIEW_MODELS;
+  const models = modelList && configured(modelList)
+    ? [...new Set(modelList.split(',').map(model => model.trim()).filter(Boolean))]
+    : [];
+  if (compare && (publish || listOnly)) throw new Error('Model comparison must run in its own read-only mode.');
+  if (compare && (models.length < 2 || models.length > 8 || !configured(process.env.SPRINT_MODEL_CHAT_URL))) {
+    throw new Error('Configure the approved model endpoint and 2–8 distinct model names in SPRINT_MODEL_REVIEW_MODELS.');
+  }
+  if (!listOnly && !compare && process.env.TF_BUILD &&
       (!configured(process.env.SPRINT_MODEL_CHAT_URL) || !configured(process.env.SPRINT_MODEL))) {
     throw new Error('Configure the approved model endpoint and model for the Azure agent.');
   }
@@ -92,7 +102,13 @@ async function main() {
     }
   }
   const results: { key: string; status: string; commentId?: string }[] = [];
-  const report = () => writeFile(resolve(directory, 'results.json'), JSON.stringify({ targets, publish, listOnly, results }, null, 2) + '\n');
+  const reviews: TicketReview[] = [];
+  const report = async () => {
+    await writeFile(resolve(directory, 'results.json'), JSON.stringify({ targets, publish, listOnly, compare, results }, null, 2) + '\n');
+    if (compare) {
+      await writeFile(resolve(directory, 'model-review.html'), modelReport(reviews, targets.map(({ sprint }) => sprint.name)));
+    }
+  };
   await report();
   for (const [key, ticket] of [...tickets].sort(([a], [b]) => a.localeCompare(b))) {
     let result: (typeof results)[number];
@@ -100,6 +116,17 @@ async function main() {
       const markers = [...ticket.sprintIds].sort((a, b) => a - b).map(id => `[Scenario Review sprint ${id}]`);
       if (ticket.excluded) result = { key, status: 'excluded QA owner' };
       else if (listOnly) result = { key, status: 'eligible' };
+      else if (compare) {
+        const prepared = await prepareDraft(await jira.context(key));
+        const outputs = await Promise.allSettled(models.map(model => generateDraft(prepared, model)));
+        reviews.push({ key, models: models.map((model, index) => {
+          const output = outputs[index];
+          return { model, draft: output?.status === 'fulfilled' ? output.value : undefined };
+        }) });
+        const completed = outputs.filter(output => output.status === 'fulfilled').length;
+        if (completed < models.length) process.exitCode = 1;
+        result = { key, status: `model review: ${completed} of ${models.length} drafts generated` };
+      }
       else if ((await Promise.all(markers.map(marker => alreadyPosted(rest, key, marker)))).some(Boolean)) {
         result = { key, status: 'existing sprint comment' };
       } else {

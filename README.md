@@ -160,3 +160,20 @@ write that reports an unconfirmed result.
 To verify board discovery locally, set `SPRINT_BATCH_LIST_ONLY=true` and run
 `pnpm sprint:batch`. Set `SPRINT_BATCH_BOARDS` to a comma-separated list of
 Jira board IDs and `SPRINT_BATCH_SPRINT` to the optional sprint override.
+
+### Compare model drafts
+
+Add `scenarioReviewModels` to the **Scenario Review** Azure variable group.
+Set it to a comma-separated list of 2–8 distinct GPT model or deployment names
+served by the approved `scenarioModelChatUrl` with `scenarioModelApiKey`.
+The model names must be available to the configured endpoint.
+
+Run the pipeline with **Compare models**. Open the **sprint-scenario-review**
+artifact and download `model-review.html`. Each model receives the same Jira
+and repository context in an independent request. The report lists each
+model's full draft and counts matching titles by ticket. It normalizes casing,
+whitespace, the leading Verify or Validate, and terminal punctuation.
+Differently worded suggestions are kept separate for reviewer judgment.
+Successful drafts remain in the report if some models fail. Azure marks that
+run failed and still publishes the partial artifact. Compare models makes no
+Jira writes.

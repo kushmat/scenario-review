@@ -26,6 +26,7 @@ parameters:
     values:
       - List tickets
       - Generate drafts
+      - Compare models
       - Post comments
 
 resources:
@@ -71,6 +72,8 @@ jobs:
             SPRINT_BATCH_BOARDS: ${{ parameters.customBoardId }}
           SPRINT_BATCH_SPRINT: ${{ parameters.sprint }}
           SPRINT_BATCH_LIST_ONLY: ${{ eq(parameters.mode, 'List tickets') }}
+          SPRINT_BATCH_COMPARE: ${{ eq(parameters.mode, 'Compare models') }}
+          SPRINT_MODEL_REVIEW_MODELS: $(scenarioReviewModels)
           SPRINT_BATCH_PUBLISH: ${{ eq(parameters.mode, 'Post comments') }}
           SPRINT_BATCH_OUTPUT: $(Build.ArtifactStagingDirectory)/sprint-scenario-review
           SPRINT_JIRA_EMAIL: $(jiraEmail)
