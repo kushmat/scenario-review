@@ -81,7 +81,9 @@ async function main() {
     ? [...new Set(modelList.split(',').map(model => model.trim()).filter(Boolean))]
     : [];
   if (compare && (publish || listOnly)) throw new Error('Model comparison must run in its own read-only mode.');
-  const compareWithCodex = compare && !configured(process.env.SPRINT_MODEL_CHAT_URL) && !process.env.TF_BUILD;
+  const useCodex = process.env.SPRINT_BATCH_USE_CODEX?.toLowerCase() === 'true';
+  if (useCodex && !compare) throw new Error('Codex agent mode is only available for model comparison.');
+  const compareWithCodex = compare && (useCodex || (!configured(process.env.SPRINT_MODEL_CHAT_URL) && !process.env.TF_BUILD));
   if (compare && (models.length < 2 || models.length > 8)) {
     throw new Error('Configure 2–8 distinct model names in SPRINT_MODEL_REVIEW_MODELS.');
   }

@@ -191,3 +191,19 @@ pnpm sprint:batch
 ```
 
 Open `.scenario-review/model-review.html` when the local run finishes.
+
+### Compare models with Codex from a self-hosted Azure agent
+
+Use an organization-approved dedicated macOS or Linux agent. In Azure
+DevOps create the **Scenario Review Codex** self-hosted pool, authorize
+only pipeline 311, and add agent capability `ScenarioReviewCodex=true`.
+Install Codex CLI and sign in under the same OS account that runs the
+agent. Make the CLI available to the agent process on `PATH`, or set
+`SPRINT_CODEX_BIN` in its environment. Check that this account can invoke
+all four model IDs and that its use for Jira and repository data is approved.
+Use a trusted pipeline branch and keep agent and pool administration restricted.
+
+Select **Compare models with Codex**, **Mobile**, and sprint `0` to review the
+upcoming Mobile sprint. This mode uses the agent's Codex login and the four
+model IDs shown in the local example. It uses the existing QA Jira variables
+and publishes `model-review.html` in the same pipeline artifact.

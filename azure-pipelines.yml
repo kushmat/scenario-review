@@ -27,6 +27,7 @@ parameters:
       - List tickets
       - Generate drafts
       - Compare models
+      - Compare models with Codex
       - Post comments
 
 resources:
@@ -41,7 +42,12 @@ variables:
   - group: Scenario Review
 
 pool:
-  vmImage: ubuntu-latest
+  ${{ if eq(parameters.mode, 'Compare models with Codex') }}:
+    name: Scenario Review Codex
+    demands:
+      - ScenarioReviewCodex -equals true
+  ${{ else }}:
+    vmImage: ubuntu-latest
 
 jobs:
   - job: ReviewSprint
@@ -72,15 +78,19 @@ jobs:
             SPRINT_BATCH_BOARDS: ${{ parameters.customBoardId }}
           SPRINT_BATCH_SPRINT: ${{ parameters.sprint }}
           SPRINT_BATCH_LIST_ONLY: ${{ eq(parameters.mode, 'List tickets') }}
-          SPRINT_BATCH_COMPARE: ${{ eq(parameters.mode, 'Compare models') }}
-          SPRINT_MODEL_REVIEW_MODELS: $(scenarioReviewModels)
+          SPRINT_BATCH_COMPARE: ${{ or(eq(parameters.mode, 'Compare models'), eq(parameters.mode, 'Compare models with Codex')) }}
+          ${{ if eq(parameters.mode, 'Compare models with Codex') }}:
+            SPRINT_BATCH_USE_CODEX: 'true'
+            SPRINT_MODEL_REVIEW_MODELS: gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6-luna
+          ${{ else }}:
+            SPRINT_MODEL_REVIEW_MODELS: $(scenarioReviewModels)
+            SPRINT_MODEL_CHAT_URL: $(scenarioModelChatUrl)
+            SPRINT_MODEL: $(scenarioModel)
+            SPRINT_MODEL_API_KEY: $(scenarioModelApiKey)
           SPRINT_BATCH_PUBLISH: ${{ eq(parameters.mode, 'Post comments') }}
           SPRINT_BATCH_OUTPUT: $(Build.ArtifactStagingDirectory)/sprint-scenario-review
           SPRINT_JIRA_EMAIL: $(jiraEmail)
           SPRINT_JIRA_REST_API_TOKEN: $(jiraRestApiToken)
-          SPRINT_MODEL_CHAT_URL: $(scenarioModelChatUrl)
-          SPRINT_MODEL: $(scenarioModel)
-          SPRINT_MODEL_API_KEY: $(scenarioModelApiKey)
           SCENARIO_TEST_REPO: $(Pipeline.Workspace)/s/higi-api-automation
       - task: PublishPipelineArtifact@1
         displayName: Publish review results
