@@ -80,7 +80,7 @@ Use the primary ticket's description, AC, discussions, applicable parent/related
 Each scenario is a distinct single-line title starting with Verify or Validate. Describe the condition and observable business result. When applicable and supported, cover primary success, alternatives, optional omission, required omission, null, empty, whitespace, malformed values, data types, ranges and boundaries, enum, query/path/header constraints, and appropriate 400, 401, 403 and deterministic documented 500 behavior. Group valid boundaries under happy and invalid boundaries under validation. Use status plus business result when supported. Do not suggest waiting for token expiry, inducing network failures, exploiting weaknesses, or partially executing transactions to force a 500.
 Do not invent endpoints, methods, status codes, payloads, job names or output. Record verification questions when the evidence is insufficient. Keep scenario arrays empty for out-of-scope tickets. Provide a synthetic happy-path request method and route, payload format (or no body) and expected status and business response only when supported. For ETL provide the trigger, synthetic input and expected downstream outcome. List webhook, job/DAG, upstream and downstream dependencies if evidenced. Compare existing coverage and name the actual feature paths and titles to reuse or update. Express uncertain matches as such. A work item about new functionality is documented, not runtime verified.`;
 
-async function generateWithEndpoint(endpoint: string, model: string, prompt: string, source: string) {
+export async function generateWithEndpoint(endpoint: string, model: string, prompt: string, source: string) {
   const headers = new Headers({ 'content-type': 'application/json' });
   if (process.env.SPRINT_MODEL_API_KEY) headers.set('authorization', `Bearer ${process.env.SPRINT_MODEL_API_KEY}`);
   const response = await fetch(endpoint, {
@@ -115,14 +115,15 @@ export async function prepareDraft(context: Awaited<ReturnType<Jira['context']>>
 export async function generateDraft(
   { context, evidence, prompt, source }: Awaited<ReturnType<typeof prepareDraft>>,
   model = process.env.SPRINT_MODEL,
+  useCodex = false,
 ) {
   const endpoint = process.env.SPRINT_MODEL_CHAT_URL;
-  if (Boolean(endpoint) !== Boolean(model)) {
+  if (!useCodex && Boolean(endpoint) !== Boolean(model)) {
     throw new Error('Set both SPRINT_MODEL_CHAT_URL and SPRINT_MODEL, or leave both unset to use Codex.');
   }
-  const output = endpoint && model
+  const output = !useCodex && endpoint && model
     ? await generateWithEndpoint(endpoint, model, prompt, source)
-    : await generateWithCodex(prompt, source);
+    : await generateWithCodex(prompt, source, useCodex ? model : undefined);
   const rawJson = output.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1] ?? output;
   const draft = review.parse(JSON.parse(rawJson));
   for (const section of [draft.happy, draft.errors, draft.validation]) {

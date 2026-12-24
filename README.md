@@ -171,9 +171,23 @@ The model names must be available to the configured endpoint.
 Run the pipeline with **Compare models**. Open the **sprint-scenario-review**
 artifact and download `model-review.html`. Each model receives the same Jira
 and repository context in an independent request. The report lists each
-model's full draft and counts matching titles by ticket. It normalizes casing,
-whitespace, the leading Verify or Validate, and terminal punctuation.
-Differently worded suggestions are kept separate for reviewer judgment.
+model's full draft and counts equivalent suggestions by ticket. A separate
+model request receives only anonymous scenario titles and groups tests with
+the same action, condition, and expected result. Expand a group to inspect
+its original titles and their authors. Each model counts once per group.
+If equivalence review fails, the report shows normalized title matches.
 Successful drafts remain in the report if some models fail. Azure marks that
 run failed and still publishes the partial artifact. Compare models makes no
 Jira writes.
+
+For a local comparison using your signed-in Codex CLI, leave
+`SPRINT_MODEL_CHAT_URL` unset and set `SPRINT_MODEL_REVIEW_MODELS` to the Codex
+model IDs. Each model gets a separate ephemeral Codex session.
+
+```sh
+SPRINT_BATCH_BOARDS=78 SPRINT_BATCH_COMPARE=true \
+SPRINT_MODEL_REVIEW_MODELS=gpt-6.2-sol,gpt-6.2-astra,gpt-6.1-terra,gpt-6-luna \
+pnpm sprint:batch
+```
+
+Open `.scenario-review/model-review.html` when the local run finishes.

@@ -6,7 +6,11 @@ import { join } from 'node:path';
 
 const bundledCodex = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 
-export async function generateWithCodex(instructions: string, evidence: string): Promise<string> {
+export async function generateWithCodex(
+  instructions: string,
+  evidence: string,
+  model = process.env.SPRINT_CODEX_MODEL,
+): Promise<string> {
   const executable = process.env.SPRINT_CODEX_BIN ||
     (process.platform === 'darwin' && existsSync(bundledCodex) ? bundledCodex : 'codex');
   const cwd = await mkdtemp(join(tmpdir(), 'scenario-review-codex-'));
@@ -19,7 +23,7 @@ export async function generateWithCodex(instructions: string, evidence: string):
     '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
     '--color', 'never',
   ];
-  if (process.env.SPRINT_CODEX_MODEL) args.push('--model', process.env.SPRINT_CODEX_MODEL);
+  if (model) args.push('--model', model);
   args.push('-');
 
   try {

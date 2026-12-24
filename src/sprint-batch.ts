@@ -2,8 +2,9 @@ import 'dotenv/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { generate, generateDraft, prepareDraft } from './draft.js';
-import { modelReport, type TicketReview } from './model-report.js';
+import { generate, generateDraft, generateWithEndpoint, prepareDraft } from './draft.js';
+import { generateWithCodex } from './codex-generation.js';
+import { groupEquivalentScenarios, modelReport, type TicketReview } from './model-report.js';
 import { Jira, backend, isExcludedQaOwner, issueKey } from './jira.js';
 import { JiraRest } from './jira-rest.js';
 
@@ -80,8 +81,12 @@ async function main() {
     ? [...new Set(modelList.split(',').map(model => model.trim()).filter(Boolean))]
     : [];
   if (compare && (publish || listOnly)) throw new Error('Model comparison must run in its own read-only mode.');
-  if (compare && (models.length < 2 || models.length > 8 || !configured(process.env.SPRINT_MODEL_CHAT_URL))) {
-    throw new Error('Configure the approved model endpoint and 2–8 distinct model names in SPRINT_MODEL_REVIEW_MODELS.');
+  const compareWithCodex = compare && !configured(process.env.SPRINT_MODEL_CHAT_URL) && !process.env.TF_BUILD;
+  if (compare && (models.length < 2 || models.length > 8)) {
+    throw new Error('Configure 2–8 distinct model names in SPRINT_MODEL_REVIEW_MODELS.');
+  }
+  if (compare && !compareWithCodex && !configured(process.env.SPRINT_MODEL_CHAT_URL)) {
+    throw new Error('Configure the approved model endpoint for comparison on the Azure agent.');
   }
   if (!listOnly && !compare && process.env.TF_BUILD &&
       (!configured(process.env.SPRINT_MODEL_CHAT_URL) || !configured(process.env.SPRINT_MODEL))) {
@@ -118,11 +123,16 @@ async function main() {
       else if (listOnly) result = { key, status: 'eligible' };
       else if (compare) {
         const prepared = await prepareDraft(await jira.context(key));
-        const outputs = await Promise.allSettled(models.map(model => generateDraft(prepared, model)));
-        reviews.push({ key, models: models.map((model, index) => {
+        const outputs = await Promise.allSettled(models.map(model => generateDraft(prepared, model, compareWithCodex)));
+        const review: TicketReview = { key, models: models.map((model, index) => {
           const output = outputs[index];
           return { model, draft: output?.status === 'fulfilled' ? output.value : undefined };
-        }) });
+        }) };
+        await groupEquivalentScenarios(review, (prompt, evidence) => compareWithCodex
+          ? generateWithCodex(prompt, evidence, models[0])
+          : generateWithEndpoint(process.env.SPRINT_MODEL_CHAT_URL!, models[0]!, prompt, evidence));
+        reviews.push(review);
+        if (review.groupingFailed) console.warn(`${key}: equivalence review unavailable, using normalized titles.`);
         const completed = outputs.filter(output => output.status === 'fulfilled').length;
         if (completed < models.length) process.exitCode = 1;
         result = { key, status: `model review: ${completed} of ${models.length} drafts generated` };
